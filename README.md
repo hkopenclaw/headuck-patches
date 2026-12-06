@@ -52,6 +52,14 @@ sync, when the patch ticks CN back on automatically.
 
 ## Changelog
 
+- **v1.0.2** (2026-12-06): also append CN on app launch. v1.0.1 only hooked
+  `UserDbService.r`, so CN was added only when the server actually pushed
+  a `wangiri_blacklist` update — the server does not send that key on every
+  update check, so after installing the module and rebooting, the XML still
+  had no CN (real-device report 2026-12-06 19:50). v1.0.2 adds a second hook
+  in `LaunchActivity.onCreate` (just before `return-void`) that calls the
+  same `morpheAppendCN()` helper, so CN is added every time the app opens.
+  The sync hook is kept, so an untick is still reverted on the next sync.
 - **v1.0.1** (2026-12-06): fingerprint fix. v1.0.0's fingerprint used
   `methodCall("LF0/v;->j()V")` as a filter; Build Modules #75 failed with
   `Failed to match the fingerprint`. `F0/v.j()` is a no-parameter method
