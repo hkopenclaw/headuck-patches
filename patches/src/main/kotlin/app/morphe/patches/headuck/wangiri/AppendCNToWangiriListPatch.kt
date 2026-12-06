@@ -180,6 +180,30 @@ private fun addMorpheAppendCNMethod() {
     )
 }
 
+// v1.0.2 加：開 app 嗰陣都加 CN（唔淨係等 server sync）。
+// v1.0.0／v1.0.1 淨係 hook `UserDbService.r`，即係 server 推送
+// `wangiri_blacklist` 嗰陣先加 CN。但 server 唔係每次 update check
+// 都會送 `wangiri_blacklist`（淨係個 list 有變嗰陣先送），所以裝完
+// module、reboot、開 app 之後，XML 入面都可能仲未有 CN——
+// 實機測試 v1.0.1 就係咁（2026-12-06 19:50 用戶回報）。
+// 呢個 hook 喺 `LaunchActivity.onCreate` 尾（`return-void` 之前）
+// call 一次 `morpheAppendCN()`，等開 app 就即刻加 CN，唔使等 sync。
+// `morpheAppendCN()` 本身係 idempotent，開幾多次 app 都唔會重複加。
+// `LaunchActivity` 係開 app 嗰陣行嘅 launcher activity，
+// `onCreate` 入面已經做完 preference 初始化（`F0/p.a()`），
+// 所以呢個時候加 CN 唔會俾初始化洗走。
+// Fingerprint：const-string `Initialize preferences` 全 app 淨係喺
+// 呢個 method 出現（androguard `dx.get_strings()` xref 證實，1 個 method）。
+private object LaunchActivityOnCreateFingerprint : Fingerprint(
+    definingClass = "Lcom/headuck/headuckblocker/view/LaunchActivity;",
+    name = "onCreate",
+    returnType = "V",
+    parameters = listOf("Landroid/os/Bundle;"),
+    filters = listOf(
+        string("Initialize preferences"),
+    )
+)
+
 val appendCNToWangiriListPatch = bytecodePatch(
     name = "Auto-append CN to Wangiri blacklist",
     description = "Appends CN (China, +86) to the Wangiri region blacklist " +
@@ -200,6 +224,20 @@ val appendCNToWangiriListPatch = bytecodePatch(
             // v12 = this、v13 = key、v14 = value，全部唔郁）。
             addInstructions(
                 131,
+                """
+                    invoke-static {}, Lcom/headuck/headuckblocker/service/UserDbService;->morpheAppendCN()V
+                """,
+            )
+        }
+
+        // v1.0.2：開 app 嗰陣都加一次 CN，唔淨係等 server sync。
+        // 插入點：`LaunchActivity.onCreate` 嘅 `return-void` 之前
+        // （index 191，全 method 唯一一個 return）。無參數 invoke-static，
+        // 唔掂 onCreate 任何 register（onCreate 用 10 個 register，
+        // v8 = this、v9 = Bundle，全部唔郁；插入之後即刻 return）。
+        LaunchActivityOnCreateFingerprint.method.apply {
+            addInstructions(
+                191,
                 """
                     invoke-static {}, Lcom/headuck/headuckblocker/service/UserDbService;->morpheAppendCN()V
                 """,
