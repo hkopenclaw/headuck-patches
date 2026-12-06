@@ -32,7 +32,9 @@ each server key/value update to local storage — and runs after the
 `wangiri_blacklist` update is saved:
 
 1. Reads the region list from SharedPreferences key `morphe_wangiri_region`
-   (comma-separated ISO region codes, default `CN`). To add a region, edit
+   (comma-separated ISO region codes, default `CN`). If the key does not
+   exist yet, it is created with the default `CN` on first run, so it
+   shows up in the XML and can be edited directly. To add a region, edit
    this key in the app's SharedPreferences XML — no module rebuild needed.
 2. Appends each region to `app_duck_wangiri_blacklist` (the master list, so
    it appears in the selection screen, shown e.g. as 中國 (+86) for CN).
@@ -61,6 +63,14 @@ effective lists automatically.
 
 ## Changelog
 
+- **v1.0.4** (2026-12-06): the `morphe_wangiri_region` key is now created
+  in the XML on first run if absent. v1.0.3 read it with
+  `getString(key, "CN")`, which returns the default in memory but never
+  writes it — so upgrading straight from 1.0.2 to 1.0.3 never put the key
+  in the XML, and adding a region later would have meant creating the
+  whole key by hand. v1.0.4 reads with a null default; on null it writes
+  `morphe_wangiri_region` = `CN` first, then proceeds. After one app
+  launch the key is in the XML and can be edited directly.
 - **v1.0.3** (2026-12-06): two changes in one release, no split.
   (a) Stop writing `multi_filter_wangiri_whitelist`. v1.0.0–v1.0.2 wrote CN
   into the whitelist as well, on the assumption that it was the user's
