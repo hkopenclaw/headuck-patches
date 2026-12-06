@@ -50,6 +50,18 @@ CN in the selection screen only when you actually need to receive a +86
 call — it is a temporary manual override that lasts until the next server
 sync, when the patch ticks CN back on automatically.
 
+## Changelog
+
+- **v1.0.1** (2026-12-06): fingerprint fix. v1.0.0's fingerprint used
+  `methodCall("LF0/v;->j()V")` as a filter; Build Modules #75 failed with
+  `Failed to match the fingerprint`. `F0/v.j()` is a no-parameter method
+  and the same class `F0/v` also has a field named `j` (int[]), which
+  likely confused Morphe's methodCall matcher. v1.0.1 replaces that filter
+  with `string("wangiri_blacklist")`, a const-string verified (via
+  androguard `dx.get_strings()` xref) to occur in exactly one method in
+  the whole app: `UserDbService.r(String, String)`.
+- **v1.0.0** (2026-12-06): initial release.
+
 ## Limitations
 
 This patch was written from verified decompiled bytecode (HeaDuck Call
