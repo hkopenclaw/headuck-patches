@@ -64,6 +64,13 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 // （逗號分隔，預設 `CN`）。用戶想加地區嗰陣，改 XML 入面呢個 key 就得，
 // 唔使 rebuild module。暫時淨係 CN，呢個做法係為咗不時之需。
 //
+// v1.0.4（2026-12-06）：讀 key 嗰陣改為用 null 做預設，讀到 null
+// 就先將 `morphe_wangiri_region` = `CN` 寫返落 XML 再用。
+// v1.0.3 用 `getString(key, "CN")`，key 唔存在嗰陣淨係攞預設值嚟用，
+// 唔會寫返落 XML——即係話直接由 1.0.2 升級上 1.0.3，XML 入面永遠
+// 唔會出現呢個 key，用戶要加地區嗰陣要自己手動加成個 key，唔方便。
+// v1.0.4 第一次開 app／sync 之後，XML 就有呢個 key，之後直接改個值就得。
+//
 // Fingerprint 唯一性已核實（androguard 掃全 app）：
 // - `UserDbService.r(String, String)` 係全 app 唯一一個叫 `r` 嘅 method；
 // - const-string `wangiri_blacklist` 全 app 淨係喺呢個 method 出現
@@ -106,9 +113,14 @@ private fun addMorpheAppendRegionsMethod() {
                 0,
                 """
                     const-string v4, "morphe_wangiri_region"
-                    const-string v5, "CN"
+                    const/4 v5, 0x0
                     invoke-static {v4, v5}, LF0/o;->e(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
                     move-result-object v0
+                    if-nez v0, :have_regions
+                    const-string v0, "CN"
+                    invoke-static {v4, v0}, LF0/o;->l(Ljava/lang/String;Ljava/lang/String;)V
+                    :have_regions
+                    nop
                     const-string v4, ","
                     invoke-virtual {v0, v4}, Ljava/lang/String;->split(Ljava/lang/String;)[Ljava/lang/String;
                     move-result-object v0
@@ -216,7 +228,8 @@ val appendCNToWangiriListPatch = bytecodePatch(
     name = "Auto-append regions to Wangiri blacklist",
     description = "Appends custom regions (default CN, China, +86) to the Wangiri region blacklist " +
         "after every server update and on app launch, so those calls stay blocked by default. " +
-        "Regions are read from SharedPreferences key morphe_wangiri_region (comma-separated).",
+        "Regions are read from SharedPreferences key morphe_wangiri_region (comma-separated); " +
+        "the key is created with default CN on first run if absent.",
 ) {
     compatibleWith(COMPATIBILITY_HEADUCK)
 
