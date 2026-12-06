@@ -4,6 +4,7 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.methodCall
+import app.morphe.patcher.string
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
@@ -49,17 +50,24 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 // 加返去 whitelist／有效名單（tick 返）；untick 係臨時手動 override，
 // 維持到下一次 server sync，下次 sync 會自動 tick 返 CN，恢復封鎖。
 //
-// Fingerprint 唯一性已核實（androguard 掃全 app）：成個 app 得
-// `UserDbService.r(String, String)` 同時有 `F0/v.j()` 同
-// `F0/a.a(String)` 兩個 call；`wangiri_blacklist` 呢個 const-string
-// 亦都淨係喺呢個 method 出現。
+// Fingerprint 唯一性已核實（androguard 掃全 app）：
+// - `UserDbService.r(String, String)` 係全 app 唯一一個叫 `r` 嘅 method；
+// - const-string `wangiri_blacklist` 全 app 淨係喺呢個 method 出現
+//   （`dx.get_strings()` xref 證實，1 個 method）；
+// - `F0/a.a(String)` 喺 [121]。
+// v1.0.0 用 `methodCall("LF0/v;->j()V")` 做第二個 filter，Build Modules #75
+// 報 `Failed to match the fingerprint`。`F0/v.j()` 係無參數 method，
+// 而同一個 class `F0/v` 入面仲有一個同名 field `j`（int[]），
+// 懷疑 Morphe 嘅 methodCall matcher 喺呢個情況下認唔到（無參數／field
+// 同名歧義）。v1.0.1 改用 const-string `wangiri_blacklist` 做 filter，
+// 避開 `F0/v.j()`，唯一性一樣有保證。
 private object UserDbServiceRFingerprint : Fingerprint(
     definingClass = "Lcom/headuck/headuckblocker/service/UserDbService;",
     name = "r",
     returnType = "V",
     parameters = listOf("Ljava/lang/String;", "Ljava/lang/String;"),
     filters = listOf(
-        methodCall("LF0/v;->j()V"),
+        string("wangiri_blacklist"),
         methodCall("LF0/a;->a(Ljava/lang/String;)V"),
     )
 )
