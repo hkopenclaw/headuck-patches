@@ -31,27 +31,60 @@ The patch hooks `UserDbService.r(String, String)` — the method that applies
 each server key/value update to local storage — and runs after the
 `wangiri_blacklist` update is saved:
 
-1. Appends `CN` to `app_duck_wangiri_blacklist` (the master list, so CN
-   appears in the selection screen as a 15th region, shown as 中國 (+86)).
-2. Appends `CN` to `multi_filter_wangiri_whitelist` (the user's selection),
-   unless it is `ALL` (which already covers every region).
-3. Appends `CN` to `app_filter_wangiri_blacklist` (the effective list the
-   blocking engine loads into its in-memory HashSet).
+1. Reads the region list from SharedPreferences key `morphe_wangiri_region`
+   (comma-separated ISO region codes, default `CN`). To add a region, edit
+   this key in the app's SharedPreferences XML — no module rebuild needed.
+2. Appends each region to `app_duck_wangiri_blacklist` (the master list, so
+   it appears in the selection screen, shown e.g. as 中國 (+86) for CN).
+3. Appends each region to `app_filter_wangiri_blacklist` (the effective
+   list the blocking engine loads into its in-memory HashSet).
 4. Clears the `F0/v` region cache and reloads it, so the selection screen
-   shows CN immediately.
+   shows the new region immediately.
 
-All three appends are idempotent (checked before appending), so repeated
-syncs never duplicate `CN`. The signature check is unaffected: it verifies
+The patch deliberately does NOT touch `multi_filter_wangiri_whitelist`:
+that key holds the regions the user has *unticked* (exempted) — verified
+on a real phone (unticking VU (+678) adds VU to the whitelist). Writing
+a region there would mark it as exempt, the opposite of blocking, and the
+selection screen would show it unticked. The whitelist stays entirely
+user-managed.
+
+All appends are idempotent (checked before appending), so repeated
+syncs never duplicate a region. The signature check is unaffected: it verifies
 the downloaded JSON before parsing, and this patch only touches local
 SharedPreferences after parsing.
 
 Default behaviour (as requested): +86 is blocked at all times. Untick
 CN in the selection screen only when you actually need to receive a +86
 call — it is a temporary manual override that lasts until the next server
-sync, when the patch ticks CN back on automatically.
+sync or app launch, when the patch adds CN back to the master and
+effective lists automatically.
 
 ## Changelog
 
+- **v1.0.3** (2026-12-06): two changes in one release, no split.
+  (a) Stop writing `multi_filter_wangiri_whitelist`. v1.0.0–v1.0.2 wrote CN
+  into the whitelist as well, on the assumption that it was the user's
+  selection (ticked regions). Real-device testing proved the opposite:
+  the whitelist holds the regions the user has *unticked* (exempted) —
+  unticking VU (+678) adds VU to it. Writing CN there marked CN as exempt,
+  showed it unticked in the selection screen, and the app overwrote it
+  from the UI tick state on the next visit to that screen. The whitelist
+  was never something the user asked the patch to touch. v1.0.3 writes
+  only the master list (`app_duck_wangiri_blacklist`) and the effective
+  blocking list (`app_filter_wangiri_blacklist`); the whitelist stays
+  user-managed. Blocking itself was never affected — master and effective
+  lists always had CN, so +86 stayed blocked throughout.
+  (b) Regions are no longer hardcoded. The helper now reads
+  SharedPreferences key `morphe_wangiri_region` (comma-separated, default
+  `CN`) and appends each region in the list. To add a region, edit that
+  key in the app's SharedPreferences XML — no module rebuild needed.
+  For now the only region is CN; the configurability is for future use.
+  Also verified this evening (user experiment): the module mount itself
+  works — after manually deleting CN from the XML, installing the module
+  and rebooting brought CN back in all three keys. Earlier claims that
+  the mount was broken were based on flawed checks (grep on a compressed
+  APK, and `su -c` instead of `su -M -c` for /proc/mounts, which hides
+  Magisk's global-namespace bind-mount).
 - **v1.0.2** (2026-12-06): also append CN on app launch. v1.0.1 only hooked
   `UserDbService.r`, so CN was added only when the server actually pushed
   a `wangiri_blacklist` update — the server does not send that key on every
