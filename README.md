@@ -7,6 +7,7 @@ Morphe patches for the HeaDuck Call Blocker Android app (`com.headuck.headuckblo
 | Patch | Type | What it does |
 |---|---|---|
 | Auto-append CN to Wangiri blacklist | Bytecode | After every server update of the Wangiri (one-ring) region blacklist, automatically appends CN (China, +86) to the stored lists, so +86 calls stay blocked by default. |
+| Records search and consistent search tabs | Bytecode | Adds a phone-number search box to the Records tab (prefix search, same behaviour as the ads and organisation lists) and fixes the cross-tab search inconsistency so all three tabs behave the same when switching. |
 
 Compatible with HeaDuck Call Blocker **0.2.27** (versionCode `36`) only.
 Fingerprints are pinned to that version; an app update will require re-verification.
@@ -63,6 +64,19 @@ effective lists automatically.
 
 ## Changelog
 
+- **v1.1.0** (2026-12-20): new patch, "Records search and consistent
+  search tabs". The Records tab gains the same phone-number search box
+  the ads and organisation lists already have: prefix search on the
+  history phone-number index (`histidx.db`), paginated 50 at a time,
+  newest first. Stored numbers are matched exactly as stored — local
+  numbers are bare (type `9`), spoofed `+852` numbers are stored with
+  the prefix (type `+852`), overseas numbers type `+86`. The patch also
+  fixes the stock cross-tab inconsistency: the search text is shared
+  across tabs, but switching tabs did not re-run the new tab's query,
+  so the box could show text the list was not filtered by (or the
+  mirror image after clearing). Switching tabs now re-queries only when
+  the text differs from what that tab last used; unchanged text leaves
+  the list and scroll position untouched.
 - **v1.0.4** (2026-12-06): the `morphe_wangiri_region` key is now created
   in the XML on first run if absent. v1.0.3 read it with
   `getString(key, "CN")`, which returns the default in memory but never
