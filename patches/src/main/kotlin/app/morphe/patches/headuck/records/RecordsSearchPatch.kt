@@ -3,6 +3,7 @@ package app.morphe.patches.headuck.records
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.string
@@ -70,16 +71,27 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 //    跳過所有小於或等於 bookmark 嘅 entry。
 // 8. 跨 tab 修復：LH0/p 加 morpheLastFilter field（每頁一份，
 //    記低該頁 Loader 上次實際用咗嘅 FilterText），喺 x0()
-//    （三條 restart 路徑匯合點）同 t()（首次 init／待辦 restart）
-//    更新；LH0/X.x() 尾段（只喺 menu 可見嗰頁行）比較 f0 同
+//    （三條 restart 路徑匯合點）同 t() 待辦 restart 路徑更新；
+//    LH0/X.x() 尾段（只喺 menu 可見嗰頁行）比較 f0 同
 //    morpheLastFilter，唔同先 restart。文字無變切頁唔 restart，
 //    分頁位置保留；spinner invalidateOptionsMenu 唔會
 //    double-restart（x0() 已更新 last，menu 重建時比較相等）。
 //    null 同空字串視為等價（都係無 filter），避免首次切頁
 //    無謂 restart 重置分頁。插入點避開 branch target：
-//    t() 兩條路各插一次（[22] goto 前、[30] 前），x() 插 [165]
-//    前而唔係 [168] return 前——[32] 同 [168] 本身係 branch
-//    target，插喺佢哋之前會俾跳過去嗰啲路跳過插入 code。
+//    t() 插 [30] 前，x() 插 [165] 前而唔係 [168] return 前——
+//    [32] 同 [168] 本身係 branch target，插喺佢哋之前會俾
+//    跳過去嗰啲路跳過插入 code。
+// 9. （v1.1.1，真機試 tag 30 後修）廢除廣告／機構頁 u0() 將舊
+//    Bundle FilterText 還原入 f0 嗰句 sput，兼且 t() init 路徑
+//    唔再記 morpheLastFilter。兩個真機 bug：清除搜尋字後轉頁
+//    舊字翻生（u0 還原）；廣告頁間歇框有字清單無 filter
+//    （initLoader 派舊結果，但 lastFilter 謊報已同步，menu
+//    hook 唔 restart）。
+// 10.（v1.1.1）搜尋框對齊：紀錄頁有三點 overflow 掣推左搜尋框，
+//    廣告主要清單／機構名單無 overflow 項目、框靠右。俾嗰兩頁
+//    menu 加 overflow「設定」項目（沿用總覽 main menu 嘅 id 同
+//    title，MainActivity 已有 handler），三點出現，三頁搜尋框
+//    位置一致。紀錄頁唔郁。
 //
 // Fingerprint 原則跟 v1.0.0 教訓：唔用 methodCall filter
 // （無參數方法加同 class 有同名 field 會認唔到），淨用
@@ -170,6 +182,22 @@ private object OptionsMenuFingerprint : Fingerprint(
     filters = listOf(
         string("On create options menu"),
     )
+)
+
+// v1.1.1：廣告／機構頁 u0() 舊 Bundle 還原。兩者 descriptor 一樣，
+// 靠 definingClass 分開，class 內各得一個 u0，唔使 filter。
+private object AdsInitBundleFingerprint : Fingerprint(
+    definingClass = "LH0/h;",
+    name = "u0",
+    returnType = "Landroid/os/Bundle;",
+    parameters = listOf("Landroid/os/Bundle;"),
+)
+
+private object OrgInitBundleFingerprint : Fingerprint(
+    definingClass = "LH0/r;",
+    name = "u0",
+    returnType = "Landroid/os/Bundle;",
+    parameters = listOf("Landroid/os/Bundle;"),
 )
 
 
@@ -662,24 +690,19 @@ val recordsSearchPatch = bytecodePatch(
                 """,
             )
         }
-        // t() 記低現行 f0（首次 init 同待辦 restart 都經呢度；
-        // 廣告／機構頁 u0() 舊 Bundle 還原後嘅 f0 就係實際用嘅值，
-        // 喺 u0()/w0() 之後讀啱啱好同實際用嘅一致）。
-        // regs=4，this = v2。唔可以淨插 [32] return 之前：
-        // [32] 本身係 branch target，init 路徑 [22] goto 直接跳去
-        // [32]，會跳過插入 code。所以兩條路各插一次——
-        // restart 路徑插 [30] 之前，init 路徑插 [22] goto 之前；
-        // 先插高 index，低 index 先唔會移位。兩處 v0 都已 dead。
+        // t() 淨喺待辦 restart 路徑記低現行 f0（v1.1.1 修訂）。
+        // v1.1.0 init 路徑 [22] goto 之前都插咗，係錯嘅：initLoader
+        // 遇到已存在嘅 Loader 會直接派返舊結果，唔會用新 Bundle
+        // 重新查詢；嗰陣將 morpheLastFilter 記做現行 f0，等於謊報
+        // 「呢頁已經用緊現行文字查過」，之後 menu hook 比較相等、
+        // 唔 restart，清單就停留喺舊 filter（真機間歇出現：
+        // 廣告頁框有 3166、清單無 filter）。init 路徑唔記，留返
+        // 舊值俾 menu hook 比較，唔同就 restart 修正。
+        // regs=4，this = v2。restart 路徑插 [30] 之前，v0 已 dead；
+        // [32] return 本身係 branch target，唔插嗰度。
         ListInitLoaderFingerprint.method.apply {
             addInstructions(
                 30,
-                """
-                    sget-object v0, LH0/X;->f0:Ljava/lang/String;
-                    iput-object v0, v2, LH0/p;->morpheLastFilter:Ljava/lang/String;
-                """,
-            )
-            addInstructions(
-                22,
                 """
                     sget-object v0, LH0/X;->f0:Ljava/lang/String;
                     iput-object v0, v2, LH0/p;->morpheLastFilter:Ljava/lang/String;
@@ -708,6 +731,61 @@ val recordsSearchPatch = bytecodePatch(
                     nop
                 """,
             )
+        }
+        // 改動 10（v1.1.1）：搜尋框對齊。紀錄頁 menu 有刪除項目
+        // （showAsAction=never），頂欄最右有三點 overflow 掣，搜尋框
+        // 俾佢推左；廣告主要清單同機構名單 menu 無 overflow 項目，
+        // 無三點，搜尋框靠右啲，三頁唔對齊（真機截圖確認）。
+        // 用戶決定另外兩頁跟返紀錄頁：俾廣告／機構頁 menu 加一個
+        // overflow「設定」項目（id 2131296309、title 2131689532，
+        // 即總覽 main menu 嗰個設定項目，MainActivity
+        // onOptionsItemSelected 已有 handler 開 EditPreferencesHC），
+        // showAsAction=never，三點出現，搜尋框位置同紀錄頁一致。
+        // 插入 X.x() [0] 之前：regs=13，v10=this、v11=Menu、
+        // v12=MenuInflater，v0–v4 之後俾原碼覆寫。先 findItem
+        // 防重複（相鄰頁 menu 合併嗰陣可能已有同一 id）。
+        // 廣告例外清單本身已有 overflow menu，加埋設定無害，
+        // 對齊不變。紀錄頁唔郁。
+        OptionsMenuFingerprint.method.apply {
+            addInstructionsWithLabels(
+                0,
+                """
+                    instance-of v0, v10, LH0/h;
+                    if-nez v0, :morphe_add_settings
+                    instance-of v0, v10, LH0/r;
+                    if-eqz v0, :morphe_no_settings
+                    :morphe_add_settings
+                    nop
+                    const v0, 2131296309
+                    invoke-interface {v11, v0}, Landroid/view/Menu;->findItem(I)Landroid/view/MenuItem;
+                    move-result-object v1
+                    if-nez v1, :morphe_no_settings
+                    const/4 v1, 0x0
+                    const/16 v2, 0x64
+                    const v3, 2131689532
+                    invoke-interface {v11, v1, v0, v2, v3}, Landroid/view/Menu;->add(IIII)Landroid/view/MenuItem;
+                    move-result-object v1
+                    const/4 v2, 0x0
+                    invoke-interface {v1, v2}, Landroid/view/MenuItem;->setShowAsAction(I)V
+                    :morphe_no_settings
+                    nop
+                """,
+            )
+        }
+        // 改動 9（v1.1.1）：廢除廣告／機構頁 u0() 嘅舊 Bundle 還原。
+        // 原碼：f0 係空字串、舊 Bundle FilterText 非空嗰陣，將舊
+        // 文字寫返入全域 f0（LH0/h.u0 [34]、LH0/r.u0 [35] 嘅
+        // sput-object，兩者都係該方法唯一一處 sput f0，已核實）。
+        // 真機後果：紀錄頁按 X 清除搜尋字（f0 變空），轉去機構頁，
+        // u0() 將舊字還原，搜尋框同清單一齊翻生舊 filter。
+        // 將 sput 換做 nop，舊 Bundle 永遠唔再改寫 f0；現行 f0
+        // 係唯一真相，menu hook 按佢同步。程序被殺重建嗰陣唔再
+        // 還原搜尋字，框同清單一齊空，一致。
+        AdsInitBundleFingerprint.method.apply {
+            replaceInstruction(34, "nop")
+        }
+        OrgInitBundleFingerprint.method.apply {
+            replaceInstruction(35, "nop")
         }
     }
 }
