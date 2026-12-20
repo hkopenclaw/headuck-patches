@@ -64,6 +64,21 @@ effective lists automatically.
 
 ## Changelog
 
+- **v1.1.1** (2026-12-21): fix two cross-tab search bugs found on
+  device with v1.1.0. Clearing the search text and switching tabs
+  could resurrect the old text, because the ads and organisation
+  tabs restored the previous loader bundle's `FilterText` back into
+  the shared search text; that restore is now removed. Switching to
+  the ads tab could also intermittently show the search text with an
+  unfiltered list, because the tab recorded the current text as
+  "already queried" on loader init even when the existing loader
+  redelivered its old unfiltered result; the tab now only records
+  the text when it actually restarts its query, so the tab-switch
+  sync corrects the list. The ads and organisation tabs also gain
+  the overflow (three-dot) button the Records tab already has — a
+  Settings item in the overflow menu — so the search box sits in
+  the same position on all three tabs instead of shifting right on
+  the two tabs that had no overflow menu.
 - **v1.1.0** (2026-12-20): new patch, "Records search and consistent
   search tabs". The Records tab gains the same phone-number search box
   the ads and organisation lists already have: prefix search on the
