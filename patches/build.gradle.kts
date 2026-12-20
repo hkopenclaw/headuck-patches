@@ -5,7 +5,7 @@ group = "app.morphe"
 patches {
     about {
         name = "HeaDuck Patches"
-        description = "Morphe patches for HeaDuck Call Blocker (auto-append CN to the Wangiri blacklist)."
+        description = "Morphe patches for HeaDuck Call Blocker (auto-append CN to the Wangiri blacklist; records search with consistent search tabs)."
         // 記得改做你自己個 repo 嘅 URL。
         source = "https://github.com/hkopenclaw/headuck-patches"
         author = "hkopenclaw"
